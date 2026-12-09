@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chocolate MIDI Editor</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="top">
+        <div class="brand">Chocolate MIDI Editor</div>
+        <div id="pill" class="pill">Not connected</div>
+        <div class="top-actions">
+          <button id="backup" class="ghost" disabled title="Save the device's current settings to a file">Backup</button>
+          <label id="restoreBtn" class="ghost btn off" title="Write settings from a backup file back to the device">Restore<input id="restoreFile" type="file" accept=".bin" hidden /></label>
+          <button id="connect" class="primary">Connect</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <main>
+      <section id="editor" class="locked">
+        <h2>Mode</h2>
+        <select id="fMode" class="mode-select"></select>
+
+        <h2>Custom mode <span class="dim">What each switch sends</span></h2>
+        <div class="pedal">
+          <div class="sw" data-i="0"></div>
+          <div class="sw" data-i="1"></div>
+          <div class="sw" data-i="2"></div>
+          <div class="sw" data-i="3"></div>
+        </div>
+
+        <h2>MIDI &amp; pedal</h2>
+        <div class="card">
+          <div class="grid">
+            <label class="f" data-addr="1">MIDI channel <select id="fCh"></select></label>
+            <label class="f" data-addr="12">TRS jack <select id="fTrs"><option value="0">Expression pedal</option><option value="1">MIDI</option></select></label>
+            <label class="f" data-addr="10">Expression pedal CC <select id="fExp"></select></label>
+          </div>
+        </div>
+      </section>
+
+      <details class="dev">
+        <summary>Developer</summary>
+        <div class="dev-body">
+          <div class="dev-row">
+            <label>Input <select id="inSel"></select></label>
+            <label>Output <select id="outSel"></select></label>
+            <button id="reload" class="small" disabled>Read again</button>
+          </div>
+          <div class="dev-row mono" id="devInfo"></div>
+          <div class="log-head">MIDI log <button id="clearLog" class="small">Clear</button></div>
+          <div id="log" class="mono"></div>
+        </div>
+      </details>
+
+    </main>
+
+    <div id="savebar" class="savebar" hidden>
+      <span id="dirtyText"></span>
+      <div>
+        <button id="discard" class="ghost">Discard</button>
+        <button id="apply" class="primary">Write to device</button>
+      </div>
+    </div>
+
+    <button id="aboutBtn" class="aboutlink">About</button>
+    <div id="about" class="overlay" hidden>
+      <section class="panel about" role="dialog" aria-label="About">
+        <h3>Chocolate MIDI Editor</h3>
+        <p>Edits the settings of an M-VAVE Chocolate (original model) over USB MIDI. An unofficial tool, not made by or affiliated with M-VAVE.</p>
+        <p>Provided "as is", without warranty of any kind. Use it at your own risk: the author is not responsible for any loss of data, damage to the unit or other trouble caused by using it.</p>
+        <p>Source code: <a href="https://github.com/yudaikobayashi/chocolate-midi-editor" target="_blank" rel="noopener">github.com/yudaikobayashi/chocolate-midi-editor</a></p>
+        <h4>License</h4>
+        <p>MIT License, Copyright (c) 2026 Yudai Kobayashi.</p>
+        <h4>Uses</h4>
+        <ul>
+          <li><a href="https://github.com/matheus3301/chocolate-studio" target="_blank" rel="noopener">Chocolate Studio (SysEx packet format)</a> — MIT, Copyright (c) 2026 Matheus Monteiro and Chocolate Studio contributors</li>
+        </ul>
+        <div class="actions"><button id="aboutClose">Close</button></div>
+      </section>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

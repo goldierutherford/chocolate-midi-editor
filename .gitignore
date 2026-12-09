@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+local/
+CLAUDE.md
+hardware.md

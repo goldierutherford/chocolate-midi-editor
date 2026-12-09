@@ -1,0 +1,13 @@
+{
+  "name": "chocolate-midi-editor",
+  "version": "1.0.0",
+  "license": "MIT",
+  "scripts": {
+    "dev": "wrangler dev --port 8788 --ip 127.0.0.1",
+    "deploy": "wrangler deploy"
+  },
+  "private": true,
+  "devDependencies": {
+    "wrangler": "^4.161.0"
+  }
+}
