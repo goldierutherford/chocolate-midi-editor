@@ -30,7 +30,8 @@
  * raw packet = 00 59 cmd len(3, LE) body checksum(~sum(body)), packed into SysEx as a
  * continuous LSB-first 7-bit stream.
  * Settings layout for the original Chocolate (FootCtrl_*) comes from cbix/mvave-chocolate-sysex
- * captures plus hardware tests (see CLAUDE.md). */
+ * captures plus hardware tests; for the Chocolate Plus (FootCtrlPlus_*) from Chocolate Studio's
+ * packages/chocolate-layout/MAPPING.md (see CLAUDE.md). */
 (function () {
   "use strict";
 
@@ -39,25 +40,75 @@
   const CMD_READ = 0x23;
   const FLASH_CONFIG = 4;
   const CHUNK = 1024;
-  // The official app reads only the first 1858 bytes; the rest of flash 4 is not settings.
-  const ORIG_LENGTH = 1858;
-  const MODES = [
-    "Program Change A",
-    "Program Change B",
-    "Touch Screen (Android)",
-    "Keyboard A",
-    "Keyboard B",
-    "Multimedia Keyboard",
-    "Manufacturer Control",
-    "Custom",
-    "Video",
-    "Advanced Custom",
-    "Custom Keyboard",
-    "Program Change C",
-  ];
   const SPECIAL = ["Channel Aftertouch", "Start", "Stop", "Continue", "Active Sensing", "Reset"];
+
+  // Where each setting lives. The two models store the same kinds of settings at different places.
+  const MODELS = {
+    original: {
+      name: "Chocolate",
+      ident: /^FootCtrl_/,
+      // The official app reads only the first 1858 bytes; the rest of flash 4 is not settings.
+      length: 1858,
+      mode: 0,
+      channel: 1,
+      trs: 12,
+      exp: 10,
+      swMsg: [2, 4, 6, 8],
+      swHold: [3, 5, 7, 9],
+      customMode: 7,
+      expExtra: [],
+      modes: {
+        0: "Program Change A (Bank)",
+        1: "Program Change B (Direct)",
+        11: "Program Change C (CC)",
+        7: "Custom",
+        9: "Advanced Custom",
+        6: "Manufacturer Control",
+        3: "Keyboard A",
+        4: "Keyboard B",
+        5: "Multimedia Keyboard",
+        10: "Custom Keyboard",
+        8: "Video",
+        2: "Touch Screen (Android)",
+      },
+      order: [0, 1, 11, 7, 9, 6, 3, 4, 5, 10, 8, 2],
+    },
+    plus: {
+      name: "Chocolate Plus",
+      ident: /^FootCtrlPlus_/,
+      length: 23646,
+      mode: 0,
+      channel: 2,
+      trs: 1,
+      exp: 12,
+      swMsg: [4, 6, 8, 10],
+      swHold: null, // bytes 3/5/7/9: meaning not known, kept as read
+      customMode: 2,
+      expExtra: ["Select Preset", "Channel Aftertouch"],
+      modes: {
+        0: "Program Change A",
+        1: "Program Change B",
+        2: "Custom",
+        3: "Advanced Custom",
+        4: "Manufacturer Control",
+        5: "Touch Screen (Android)",
+        6: "Video",
+        7: "Keyboard A",
+        8: "Keyboard B",
+        9: "Multimedia Keyboard",
+        10: "Custom Keyboard",
+        11: "Mix Key",
+        12: "Speaker",
+      },
+      order: [0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 6, 5, 12],
+    },
+  };
+  let M = MODELS.original;
+
   // Addresses this editor changes
-  const EDITABLE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12];
+  function editable() {
+    return [M.mode, M.channel, M.trs, M.exp].concat(M.swMsg, M.swHold || []);
+  }
 
   const $ = (s) => {
     return document.querySelector(s);
@@ -266,9 +317,10 @@
   }
 
   async function readSettings() {
-    const data = new Uint8Array(ORIG_LENGTH);
-    for (let addr = 0; addr < ORIG_LENGTH; addr += CHUNK) {
-      const n = Math.min(CHUNK, ORIG_LENGTH - addr);
+    const data = new Uint8Array(M.length);
+    for (let addr = 0; addr < M.length; addr += CHUNK) {
+      pill("Reading… " + Math.round((addr * 100) / M.length) + "%");
+      const n = Math.min(CHUNK, M.length - addr);
       data.set(await readRange(addr, n), addr);
     }
     return data;
@@ -276,7 +328,7 @@
 
   // Write bytes inside the settings area only, then read them back to confirm.
   async function writeBytes(addr, values) {
-    if (addr < 0 || addr + values.length > ORIG_LENGTH) {
+    if (addr < 0 || addr + values.length > M.length) {
       throw new Error("Refusing to write outside the settings area");
     }
     values.forEach((v) => {
@@ -364,7 +416,7 @@
       if (draft && dirtyAddrs().length) {
         // Keep the user's unsaved edits instead of reloading over them
         connected = true;
-        pill("Connected", true);
+        pill(M.name, true);
         hideToast();
         return;
       }
@@ -400,14 +452,19 @@
   async function load() {
     pill("Reading…");
     await identify();
-    if (!/^FootCtrl_/.test(ident)) {
+    const model = Object.values(MODELS).find((m) => {
+      return m.ident.test(ident);
+    });
+    if (!model) {
       pill("Not supported: " + (ident || "unknown device"));
       return;
     }
+    M = model;
+    setModel();
     device = await readSettings();
     draft = new Uint8Array(device);
     connected = true;
-    pill("Connected", true);
+    pill(M.name, true);
     hideToast();
     $("#editor").classList.remove("locked");
     document.querySelectorAll("#editor select").forEach((el) => {
@@ -444,7 +501,7 @@
         kind.add(new Option(s, String(128 + k)));
       });
       kind.addEventListener("change", () => {
-        const a = 2 + i * 2;
+        const a = M.swMsg[i];
         if (kind.value === "cc") {
           draft[a] = device[a] < 128 ? device[a] : 0;
         }
@@ -457,7 +514,7 @@
       el.querySelector(".cc").addEventListener("change", (e) => {
         const v = Math.round(Number(e.target.value));
         if (v >= 0 && v <= 127) {
-          draft[2 + i * 2] = v;
+          draft[M.swMsg[i]] = v;
           renderDirty();
           markChanged();
         }
@@ -465,7 +522,7 @@
       el.querySelector(".seg").addEventListener("click", (e) => {
         const b = e.target.closest("button");
         if (b) {
-          draft[3 + i * 2] = Number(b.dataset.v);
+          draft[M.swHold[i]] = Number(b.dataset.v);
           render();
         }
       });
@@ -473,22 +530,30 @@
   }
 
   // Mode is what most people change: it sits at the top. MIDI modes first, then the computer-key modes.
-  const MODE_ORDER = [0, 1, 11, 7, 9, 6, 3, 4, 5, 10, 8, 2];
-  // Only for modes checked on the pedal (see CLAUDE.md)
-  const MODE_DESC = {
-    0: "Bank",
-    1: "Direct",
-    11: "CC",
-  };
+  // Descriptions in brackets only for modes checked on the pedal (see CLAUDE.md).
+  function setModel() {
+    const mode = $("#fMode");
+    mode.innerHTML = "";
+    M.order.forEach((v) => {
+      mode.add(new Option(M.modes[v], v));
+    });
+    const exp = $("#fExp");
+    exp.innerHTML = "";
+    fillCc(exp);
+    M.expExtra.forEach((name, k) => {
+      exp.add(new Option(name, 128 + k));
+    });
+    document.querySelectorAll(".sw .seg").forEach((el) => {
+      el.hidden = !M.swHold;
+    });
+  }
 
   function buildGeneral() {
+    setModel();
     const mode = $("#fMode");
-    MODE_ORDER.forEach((v) => {
-      mode.add(new Option(MODE_DESC[v] ? MODES[v] + " (" + MODE_DESC[v] + ")" : MODES[v], v));
-    });
     mode.addEventListener("change", () => {
       if (draft) {
-        draft[0] = Number(mode.value);
+        draft[M.mode] = Number(mode.value);
         render();
       }
     });
@@ -496,28 +561,27 @@
     for (let c = 0; c < 16; c++) {
       ch.add(new Option(String(c + 1), c));
     }
-    const bind = (el, addr, ev) => {
+    const bind = (el, key, ev) => {
       el.addEventListener(ev, () => {
         const v = Math.round(Number(el.value));
-        if (v >= 0 && v <= 127) {
-          draft[addr] = v;
+        if (v >= 0 && v <= 255) {
+          draft[M[key]] = v;
           renderDirty();
           markChanged();
         }
       });
     };
-    bind(ch, 1, "change");
-    bind($("#fTrs"), 12, "change");
-    fillCc($("#fExp"));
-    bind($("#fExp"), 10, "change");
+    bind(ch, "channel", "change");
+    bind($("#fTrs"), "trs", "change");
+    bind($("#fExp"), "exp", "change");
   }
 
   // Switch and expression settings only matter in Custom mode: grey them out otherwise
   function renderModeState() {
-    const custom = draft[0] === 7;
+    const custom = draft[M.mode] === M.customMode;
     $(".pedal").classList.toggle("inactive", !custom);
     document.querySelectorAll(".pedal select, .pedal input, .pedal button").forEach((el) => {
-      el.disabled = !custom || (el.classList.contains("cc") && draft[2 + Number(el.closest(".sw").dataset.i) * 2] >= 128);
+      el.disabled = !custom || (el.classList.contains("cc") && draft[M.swMsg[Number(el.closest(".sw").dataset.i)]] >= 128);
     });
   }
 
@@ -527,7 +591,7 @@
     }
     document.querySelectorAll(".sw[data-i]").forEach((el) => {
       const i = Number(el.dataset.i);
-      const v = draft[2 + i * 2];
+      const v = draft[M.swMsg[i]];
       const kind = el.querySelector(".kind");
       const cc = el.querySelector(".cc");
       kind.value = v < 128 ? "cc" : String(v);
@@ -538,13 +602,13 @@
       cc.disabled = v >= 128;
       el.querySelector(".row").style.visibility = v < 128 ? "visible" : "hidden";
       el.querySelectorAll(".seg button").forEach((b) => {
-        b.classList.toggle("on", Number(b.dataset.v) === (draft[3 + i * 2] ? 1 : 0));
+        b.classList.toggle("on", !!M.swHold && Number(b.dataset.v) === (draft[M.swHold[i]] ? 1 : 0));
       });
     });
-    $("#fMode").value = draft[0];
-    $("#fCh").value = draft[1];
-    $("#fTrs").value = draft[12] ? 1 : 0;
-    $("#fExp").value = draft[10];
+    $("#fMode").value = draft[M.mode];
+    $("#fCh").value = draft[M.channel];
+    $("#fTrs").value = draft[M.trs] ? 1 : 0;
+    $("#fExp").value = draft[M.exp];
     renderDirty();
     markChanged();
     renderModeState();
@@ -552,7 +616,7 @@
 
 
   function dirtyAddrs() {
-    return EDITABLE.filter((a) => {
+    return editable().filter((a) => {
       return draft[a] !== device[a];
     });
   }
@@ -566,15 +630,16 @@
   function markChanged() {
     document.querySelectorAll(".sw[data-i]").forEach((el) => {
       const i = Number(el.dataset.i);
-      el.querySelector(".kind").classList.toggle("changed", draft[2 + i * 2] !== device[2 + i * 2]);
-      el.querySelector(".cc").classList.toggle("changed", draft[2 + i * 2] !== device[2 + i * 2] && draft[2 + i * 2] < 128);
-      el.querySelector(".seg").classList.toggle("changed", draft[3 + i * 2] !== device[3 + i * 2]);
+      const a = M.swMsg[i];
+      el.querySelector(".kind").classList.toggle("changed", draft[a] !== device[a]);
+      el.querySelector(".cc").classList.toggle("changed", draft[a] !== device[a] && draft[a] < 128);
+      el.querySelector(".seg").classList.toggle("changed", !!M.swHold && draft[M.swHold[i]] !== device[M.swHold[i]]);
     });
     [
-      ["#fMode", 0],
-      ["#fCh", 1],
-      ["#fTrs", 12],
-      ["#fExp", 10],
+      ["#fMode", M.mode],
+      ["#fCh", M.channel],
+      ["#fTrs", M.trs],
+      ["#fExp", M.exp],
     ].forEach((x) => {
       $(x[0]).classList.toggle("changed", draft[x[1]] !== device[x[1]]);
     });
@@ -615,9 +680,19 @@
       toast("No changes");
       return;
     }
-    for (let k = 0; k < addrs.length; k++) {
-      $("#dirtyText").textContent = label + " " + (k + 1) + " of " + addrs.length + "…";
-      await writeBytes(addrs[k], [want[addrs[k]]]);
+    const runs = [];
+    addrs.forEach((a) => {
+      const last = runs[runs.length - 1];
+      if (last && a === last.addr + last.values.length && last.values.length < 256) {
+        last.values.push(want[a]);
+      }
+      else {
+        runs.push({ addr: a, values: [want[a]] });
+      }
+    });
+    for (let k = 0; k < runs.length; k++) {
+      $("#dirtyText").textContent = label + " " + (k + 1) + " of " + runs.length + "…";
+      await writeBytes(runs[k].addr, runs[k].values);
     }
     draft = new Uint8Array(device);
     render();
@@ -634,11 +709,12 @@
 
   async function restoreBackup(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (bytes.length < ORIG_LENGTH) {
-      throw new Error("Not a Chocolate backup");
+    // The original's backups may be longer than its settings; the Plus image has one exact size
+    if (M === MODELS.plus ? bytes.length !== M.length : bytes.length < M.length || bytes.length === MODELS.plus.length) {
+      throw new Error("Not a " + M.name + " backup");
     }
     const want = {};
-    for (let a = 0; a < ORIG_LENGTH; a++) {
+    for (let a = 0; a < M.length; a++) {
       want[a] = bytes[a];
     }
     await writeAll(want, "Restoring");
@@ -649,7 +725,7 @@
     const a = document.createElement("a");
     const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
     a.href = URL.createObjectURL(blob);
-    a.download = "chocolate-backup-" + stamp + ".bin";
+    a.download = (M === MODELS.plus ? "chocolate-plus-backup-" : "chocolate-backup-") + stamp + ".bin";
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -665,10 +741,10 @@
       return;
     }
     for (let i = 0; i < 4; i++) {
-      if (device[2 + i * 2] === d[1]) {
+      if (device[M.swMsg[i]] === d[1]) {
         const el = document.querySelector('.sw[data-i="' + i + '"]');
         el.classList.toggle("hit", d[2] > 0);
-        if (d[2] > 0 && !device[3 + i * 2]) {
+        if (d[2] > 0 && !(M.swHold && device[M.swHold[i]])) {
           clearTimeout(el._t);
           el._t = setTimeout(() => {
             el.classList.remove("hit");
