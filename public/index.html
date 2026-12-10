@@ -26,12 +26,23 @@
         <h2>Mode</h2>
         <select id="fMode" class="mode-select"></select>
 
-        <h2>Custom mode <span class="dim">What each switch sends</span></h2>
-        <div class="pedal">
-          <div class="sw" data-i="0"></div>
-          <div class="sw" data-i="1"></div>
-          <div class="sw" data-i="2"></div>
-          <div class="sw" data-i="3"></div>
+        <div id="customBox">
+          <h2>Custom mode <span class="dim">What each switch sends</span></h2>
+          <div class="pedal">
+            <div class="sw" data-i="0"></div>
+            <div class="sw" data-i="1"></div>
+            <div class="sw" data-i="2"></div>
+            <div class="sw" data-i="3"></div>
+          </div>
+        </div>
+
+        <div id="advBox" hidden>
+          <h2>Advanced Custom <span class="dim">What each switch sends</span></h2>
+          <div id="advGroups" class="agroups" hidden>
+            <label class="f">Group <select id="advGroup"></select></label>
+            <label class="f">Groups in use <select id="advCount"></select></label>
+          </div>
+          <div id="adv"></div>
         </div>
 
         <h2>MIDI &amp; pedal</h2>
@@ -80,6 +91,8 @@
         <h4>Uses</h4>
         <ul>
           <li><a href="https://github.com/matheus3301/chocolate-studio" target="_blank" rel="noopener">Chocolate Studio (SysEx packet format, Chocolate Plus settings layout)</a> — MIT, Copyright (c) 2026 Matheus Monteiro and Chocolate Studio contributors</li>
+          <li><a href="https://github.com/fauconnier-n/chocolate-editor" target="_blank" rel="noopener">fauconnier-n/chocolate-editor (Chocolate Advanced Custom settings layout)</a></li>
+          <li><a href="https://github.com/jonpikereally/ChocoEdit" target="_blank" rel="noopener">ChocoEdit (Chocolate Plus Advanced Custom settings layout)</a> — MIT, Copyright (c) 2026 Jon Pike</li>
           <li><a href="https://github.com/googlefonts/atkinson-hyperlegible-next" target="_blank" rel="noopener">Atkinson Hyperlegible Next (font)</a> — SIL OFL 1.1, Braille Institute</li>
           <li><a href="https://catppuccin.com" target="_blank" rel="noopener">Catppuccin (colours)</a> — MIT</li>
         </ul>

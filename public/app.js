@@ -30,7 +30,8 @@
  * raw packet = 00 59 cmd len(3, LE) body checksum(~sum(body)), packed into SysEx as a
  * continuous LSB-first 7-bit stream.
  * Settings layout for the original Chocolate (FootCtrl_*) comes from cbix/mvave-chocolate-sysex
- * captures plus hardware tests; for the Chocolate Plus (FootCtrlPlus_*) from Chocolate Studio's
+ * captures plus hardware tests, its Advanced Custom layout from fauconnier-n/chocolate-editor's
+ * docs/PROTOCOL.md (measured on a FootCtrl_030); for the Chocolate Plus (FootCtrlPlus_*) from Chocolate Studio's
  * packages/chocolate-layout/MAPPING.md (see CLAUDE.md). */
 (function () {
   "use strict";
@@ -39,7 +40,6 @@
   const CMD_WRITE = 0x22;
   const CMD_READ = 0x23;
   const FLASH_CONFIG = 4;
-  const CHUNK = 1024;
   const SPECIAL = ["Channel Aftertouch", "Start", "Stop", "Continue", "Active Sensing", "Reset"];
 
   // Where each setting lives. The two models store the same kinds of settings at different places.
@@ -49,6 +49,22 @@
       ident: /^FootCtrl_/,
       // The official app reads only the first 1858 bytes; the rest of flash 4 is not settings.
       length: 1858,
+      // Reading more than 1000 bytes at once blanks the original's settings (firmware 030)
+      chunk: 256,
+      writeMax: 128,
+      // Advanced Custom: per switch a trigger byte, then banks A and B of 16 five-byte messages.
+      // A fifth block is the expression pedal; Custom MIDI Codes are kept apart from 818.
+      adv: {
+        mode: 9,
+        base: 13,
+        stride: 161,
+        groups: 1,
+        pedal: true,
+        raw: (at, s, b) => {
+          return (b ? 1330 : 818) + 128 * s;
+        },
+        end: 1842,
+      },
       mode: 0,
       channel: 1,
       trs: 12,
@@ -77,6 +93,21 @@
       name: "Chocolate Plus",
       ident: /^FootCtrlPlus_/,
       length: 23646,
+      chunk: 1024,
+      writeMax: 256,
+      // Advanced Custom: 8 groups of 4 switches, each with its Custom MIDI Codes after the banks
+      adv: {
+        mode: 3,
+        base: 93,
+        stride: 417,
+        groups: 8,
+        pedal: false,
+        raw: (at, s, b) => {
+          return at + 161 + 128 * b;
+        },
+        end: 93 + 32 * 417,
+        countAt: 23639, // number of groups E/F step through, minus 1
+      },
       mode: 0,
       channel: 2,
       trs: 1,
@@ -107,7 +138,16 @@
 
   // Addresses this editor changes
   function editable() {
-    return [M.mode, M.channel, M.trs, M.exp].concat(M.swMsg, M.swHold || []);
+    const a = [M.mode, M.channel, M.trs, M.exp].concat(M.swMsg, M.swHold || []);
+    if (M.adv) {
+      for (let k = M.adv.base; k < M.adv.end; k++) {
+        a.push(k);
+      }
+      if (M.adv.countAt) {
+        a.push(M.adv.countAt);
+      }
+    }
+    return a;
   }
 
   const $ = (s) => {
@@ -318,9 +358,9 @@
 
   async function readSettings() {
     const data = new Uint8Array(M.length);
-    for (let addr = 0; addr < M.length; addr += CHUNK) {
+    for (let addr = 0; addr < M.length; addr += M.chunk) {
       pill("Reading… " + Math.round((addr * 100) / M.length) + "%");
-      const n = Math.min(CHUNK, M.length - addr);
+      const n = Math.min(M.chunk, M.length - addr);
       data.set(await readRange(addr, n), addr);
     }
     return data;
@@ -462,6 +502,13 @@
     M = model;
     setModel();
     device = await readSettings();
+    // The pedal can read as blank until it is switched off and on; a write then makes that permanent
+    if (device.filter((b) => b !== 0).length < 4) {
+      device = null;
+      draft = null;
+      pill("Turn the pedal off and on");
+      return;
+    }
     draft = new Uint8Array(device);
     connected = true;
     pill(M.name, true);
@@ -546,6 +593,7 @@
     document.querySelectorAll(".sw .seg").forEach((el) => {
       el.hidden = !M.swHold;
     });
+    advGroup = 0;
   }
 
   function buildGeneral() {
@@ -578,6 +626,11 @@
 
   // Switch and expression settings only matter in Custom mode: grey them out otherwise
   function renderModeState() {
+    const adv = !!M.adv && draft[M.mode] === M.adv.mode;
+    $("#customBox").hidden = adv;
+    $("#advBox").hidden = !adv;
+    // In Advanced Custom the pedal is set in its own card
+    $("#fExp").closest("label").hidden = adv && M.adv.pedal;
     const custom = draft[M.mode] === M.customMode;
     $(".pedal").classList.toggle("inactive", !custom);
     document.querySelectorAll(".pedal select, .pedal input, .pedal button").forEach((el) => {
@@ -609,6 +662,7 @@
     $("#fCh").value = draft[M.channel];
     $("#fTrs").value = draft[M.trs] ? 1 : 0;
     $("#fExp").value = draft[M.exp];
+    renderAdv();
     renderDirty();
     markChanged();
     renderModeState();
@@ -667,6 +721,15 @@
     $("#apply").disabled = false;
   }
 
+  // The "in use" byte of an Advanced Custom message slot
+  function inUseByte(a) {
+    if (!M.adv || a < M.adv.base || a >= M.adv.base + (M.adv.groups * 4 + (M.adv.pedal ? 1 : 0)) * M.adv.stride) {
+      return false;
+    }
+    const rel = (a - M.adv.base) % M.adv.stride;
+    return rel >= 1 && rel < 161 && (rel - 1) % 5 === 0;
+  }
+
   async function writeAll(want, label) {
     const addrs = Object.keys(want)
       .map(Number)
@@ -680,10 +743,21 @@
       toast("No changes");
       return;
     }
+    // The Plus refuses writes into a message slot that is not in use: mark slots in use first,
+    // and free them last
+    const phase = (a) => {
+      if (!inUseByte(a)) {
+        return 1;
+      }
+      return want[a] ? 0 : 2;
+    };
+    addrs.sort((a, b) => {
+      return phase(a) - phase(b) || a - b;
+    });
     const runs = [];
     addrs.forEach((a) => {
       const last = runs[runs.length - 1];
-      if (last && a === last.addr + last.values.length && last.values.length < 256) {
+      if (last && a === last.addr + last.values.length && last.values.length < M.writeMax && phase(a) === phase(last.addr)) {
         last.values.push(want[a]);
       }
       else {
@@ -754,9 +828,258 @@
     }
   }
 
+  // ---- Advanced Custom ----
+  // Trigger names as in M-VAVE's instructions; the labels say what each bank is sent on
+  const TRIGGERS = [
+    { name: "Single Tap", banks: ["Press"] },
+    { name: "Single Step (Two Banks)", banks: ["1st press", "2nd press"] },
+    { name: "Press / Release", banks: ["Press", "Release"] },
+    { name: "Long Press", banks: ["Hold"] },
+    { name: "Step Short / Step Long", banks: ["Short", "Long"] },
+  ];
+  const TYPES = [
+    { name: "Program Change", d1: "Program" },
+    { name: "Control Change", d1: "CC", d2: "Value" },
+    { name: "Note On", d1: "Note", d2: "Velocity" },
+    { name: "Note Off", d1: "Note", d2: "Velocity" },
+  ];
+  const RAW = 4;
+  const PEDAL = 4; // the original's fifth block: the expression pedal
+  let advGroup = 0; // group shown on the Plus; only for editing, never written
+
+  function swAt(s) {
+    return M.adv.base + (advGroup * 4 + s) * M.adv.stride;
+  }
+  function msgAt(s, b, k) {
+    return swAt(s) + 1 + 80 * b + 5 * k;
+  }
+  // A Custom MIDI Code: its length, then up to 127 bytes
+  function rawAt(s, b) {
+    return M.adv.raw(swAt(s), s, b);
+  }
+  // Messages in use, in slot order
+  function msgs(s, b) {
+    const out = [];
+    for (let k = 0; k < 16; k++) {
+      const a = msgAt(s, b, k);
+      if (draft[a]) {
+        out.push(Array.from(draft.slice(a, a + 5)));
+      }
+    }
+    return out;
+  }
+  // Store the list from slot 0 on; free slots only lose their "in use" flag
+  function setMsgs(s, b, list) {
+    for (let k = 0; k < 16; k++) {
+      const a = msgAt(s, b, k);
+      if (k < list.length) {
+        draft.set(list[k], a);
+      }
+      else {
+        draft[a] = 0;
+      }
+    }
+  }
+  function rawBytes(s, b) {
+    const a = rawAt(s, b);
+    return Array.from(draft.slice(a + 1, a + 1 + Math.min(draft[a], 127)));
+  }
+  function setRaw(s, b, bytes) {
+    const a = rawAt(s, b);
+    draft.fill(0, a, a + 128);
+    draft[a] = bytes.length;
+    draft.set(bytes, a + 1);
+  }
+  function hex2(v) {
+    return v.toString(16).toUpperCase().padStart(2, "0");
+  }
+
+  // Shown from "from" to "to"; stored as the shown number minus "shift" (channels are stored from 0)
+  function numSelect(f, v, from, to, shift, label) {
+    let h = '<label class="mf">' + label + ' <select data-f="' + f + '">';
+    for (let n = from; n <= to; n++) {
+      h += '<option value="' + (n - shift) + '"' + (n - shift === v ? " selected" : "") + ">" + n + "</option>";
+    }
+    return h + "</select></label>";
+  }
+
+  function changedAt(a, n) {
+    for (let k = a; k < a + n; k++) {
+      if (draft[k] !== device[k]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function msgRow(s, b, k, m) {
+    const a = msgAt(s, b, k);
+    let h = '<div class="msg" data-b="' + b + '" data-k="' + k + '">';
+    if (s === PEDAL) {
+      h += numSelect(1, m[1], 1, 16, 1, "Ch") + numSelect(2, m[2], 0, 127, 0, "CC") + numSelect(3, m[3], 0, 127, 0, "From") + numSelect(4, m[4], 0, 127, 0, "To");
+    }
+    else {
+      h += '<select data-f="2">';
+      TYPES.forEach((t, n) => {
+        h += '<option value="' + n + '"' + (m[2] === n ? " selected" : "") + ">" + t.name + "</option>";
+      });
+      // A Custom MIDI Code must be the first and only message of its bank
+      if (k === 0 || m[2] === RAW) {
+        h += '<option value="' + RAW + '"' + (m[2] === RAW ? " selected" : "") + ">Custom MIDI Code</option>";
+      }
+      if (m[2] > RAW) {
+        h += '<option value="' + m[2] + '" selected disabled>Unknown</option>';
+      }
+      h += "</select>";
+      const t = TYPES[m[2]];
+      if (t) {
+        h += numSelect(1, m[1], 1, 16, 1, "Ch") + numSelect(3, m[3], 0, 127, 0, t.d1);
+        if (t.d2) {
+          h += numSelect(4, m[4], 0, 127, 0, t.d2);
+        }
+      }
+      else if (m[2] === RAW) {
+        const ra = rawAt(s, b);
+        h += '<input class="raw' + (changedAt(ra, 128) ? " changed" : "") + '" spellcheck="false" placeholder="F0 7E 7F 06 01 F7" value="' + rawBytes(s, b).map(hex2).join(" ") + '" />';
+      }
+    }
+    h += '<button class="del small" title="Remove">×</button></div>';
+    return h.replace(/<select data-f="(\d)"/g, (x, f) => {
+      return draft[a + Number(f)] !== device[a + Number(f)] || draft[a] !== device[a] ? x + ' class="changed"' : x;
+    });
+  }
+
+  function bankHtml(s, b, label) {
+    const list = msgs(s, b);
+    let h = '<div class="bank" data-b="' + b + '">' + (label ? '<div class="blabel">' + label + "</div>" : "");
+    list.forEach((m, k) => {
+      h += msgRow(s, b, k, m);
+    });
+    if (list.length < 16 && !(list[0] && list[0][2] === RAW)) {
+      h += '<button class="add small" data-b="' + b + '">Add message</button>';
+    }
+    return h + "</div>";
+  }
+
+  function renderAdv() {
+    const box = $("#adv");
+    $("#advGroups").hidden = !M.adv || M.adv.groups === 1;
+    if (!M.adv) {
+      box.innerHTML = "";
+      return;
+    }
+    if (M.adv.groups > 1) {
+      $("#advGroup").value = advGroup;
+      $("#advCount").value = draft[M.adv.countAt];
+      $("#advCount").classList.toggle("changed", draft[M.adv.countAt] !== device[M.adv.countAt]);
+    }
+    let h = "";
+    for (let s = 0; s < 4; s++) {
+      const trig = draft[swAt(s)];
+      const t = TRIGGERS[trig];
+      h += '<div class="acard" data-s="' + s + '"><div class="ahead"><span class="sw-letter">' + "ABCD"[s] + "</span>";
+      h += '<select class="trig' + (trig !== device[swAt(s)] ? " changed" : "") + '">';
+      TRIGGERS.forEach((x, n) => {
+        h += '<option value="' + n + '"' + (n === trig ? " selected" : "") + ">" + x.name + "</option>";
+      });
+      if (!t) {
+        h += '<option value="' + trig + '" selected disabled>Unknown</option>';
+      }
+      h += "</select></div>";
+      (t ? t.banks : ["A", "B"]).forEach((label, b) => {
+        h += bankHtml(s, b, label);
+      });
+      h += "</div>";
+    }
+    if (M.adv.pedal) {
+      h += '<div class="acard" data-s="' + PEDAL + '"><div class="ahead"><span class="sw-letter">Pedal</span></div>' + bankHtml(PEDAL, 0, "") + "</div>";
+    }
+    box.innerHTML = h;
+  }
+
+  function buildAdv() {
+    const box = $("#adv");
+    const card = (e) => {
+      const c = e.target.closest(".acard");
+      return c && draft ? Number(c.dataset.s) : -1;
+    };
+    box.addEventListener("change", (e) => {
+      const s = card(e);
+      if (s < 0) {
+        return;
+      }
+      if (e.target.classList.contains("trig")) {
+        draft[swAt(s)] = Number(e.target.value);
+        render();
+        return;
+      }
+      const row = e.target.closest(".msg");
+      const b = Number(row.dataset.b);
+      let list = msgs(s, b);
+      const m = list[Number(row.dataset.k)];
+      if (e.target.classList.contains("raw")) {
+        const parts = e.target.value.trim().split(/[\s,]+/).filter(Boolean);
+        const bytes = parts.map((p) => {
+          return /^(0x)?[0-9a-f]{1,2}$/i.test(p) ? parseInt(p.replace(/^0x/i, ""), 16) : -1;
+        });
+        if (bytes.includes(-1) || bytes.length > 127) {
+          e.target.classList.add("bad");
+          return;
+        }
+        setRaw(s, b, bytes);
+        render();
+        return;
+      }
+      m[Number(e.target.dataset.f)] = Number(e.target.value);
+      if (m[2] === RAW && s !== PEDAL) {
+        list = [[1, m[1], RAW, 0, 0]];
+      }
+      setMsgs(s, b, list);
+      render();
+    });
+    box.addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      const s = card(e);
+      if (!btn || s < 0) {
+        return;
+      }
+      if (btn.classList.contains("add")) {
+        const b = Number(btn.dataset.b);
+        const list = msgs(s, b);
+        list.push(s === PEDAL ? [1, draft[M.channel] & 15, 11, 0, 127] : [1, draft[M.channel] & 15, 1, 0, 127]);
+        setMsgs(s, b, list);
+      }
+      else if (btn.classList.contains("del")) {
+        const row = btn.closest(".msg");
+        const b = Number(row.dataset.b);
+        const list = msgs(s, b);
+        list.splice(Number(row.dataset.k), 1);
+        setMsgs(s, b, list);
+      }
+      render();
+    });
+    const group = $("#advGroup");
+    const count = $("#advCount");
+    for (let g = 0; g < 8; g++) {
+      group.add(new Option(String(g + 1), g));
+      count.add(new Option(String(g + 1), g));
+    }
+    group.addEventListener("change", () => {
+      advGroup = Number(group.value);
+      render();
+    });
+    count.addEventListener("change", () => {
+      if (draft) {
+        draft[M.adv.countAt] = Number(count.value);
+        render();
+      }
+    });
+  }
+
   // ---- wiring ----
   buildSwitches();
   buildGeneral();
+  buildAdv();
   // Show the editor before connecting so people can see what it does, but locked
   document.querySelectorAll("#editor select, #editor button").forEach((el) => {
     el.disabled = true;
