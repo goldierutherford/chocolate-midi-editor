@@ -15,7 +15,7 @@ Not made or supported by M-VAVE. Use at your own risk.
 
 ## Run locally
 
-`npm install`, then `npm run dev` and open http://127.0.0.1:8788.
+Open `public/index.html` in Chrome, or serve `public/` with any static web server.
 
 ## Credits
 

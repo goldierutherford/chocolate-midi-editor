@@ -1,9 +1,0 @@
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "chocolate-midi-editor",
-  "compatibility_date": "2025-09-01",
-  // Static site only: Cloudflare serves ./public, no Worker code
-  "assets": {
-    "directory": "./public"
-  }
-}
