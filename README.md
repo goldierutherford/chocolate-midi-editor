@@ -3,7 +3,7 @@
 Edit the settings of an M-VAVE Chocolate or Chocolate Plus MIDI foot controller in the browser.
 Runs in Chrome or Edge: no install.
 
-Open: [chocolate-midi-editor.tsutsugogo.workers.dev](https://chocolate-midi-editor.tsutsugogo.workers.dev)
+Open: [yudaikobayashi.github.io/chocolate-midi-editor](https://yudaikobayashi.github.io/chocolate-midi-editor/)
 
 ## Use
 
