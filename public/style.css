@@ -832,3 +832,7 @@ h2 .dim {
 .f[hidden] {
   display: none;
 }
+
+#pcGroups {
+  margin-top: 12px;
+}

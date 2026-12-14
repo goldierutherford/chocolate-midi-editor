@@ -106,15 +106,17 @@
           return at + 161 + 128 * b;
         },
         end: 93 + 32 * 417,
-        countAt: 23639, // number of groups E/F step through, minus 1
+        countAt: 23639, // number of groups C+D (next) / A+B (previous) step through, minus 1
       },
       mode: 0,
       channel: 2,
       trs: 1,
       exp: 12,
       swMsg: [4, 6, 8, 10],
-      swHold: null, // bytes 3/5/7/9: meaning not known, kept as read
+      swHold: [3, 5, 7, 9], // 0 momentary / 1 toggle (checked on a FootCtrlPlus_012)
       customMode: 2,
+      // Program Change A / B: number of groups C+D and A+B step through, minus 1 (at most 32 groups)
+      pcCountAt: { 0: 23637, 1: 23638 },
       expExtra: ["Select Preset", "Channel Aftertouch"],
       modes: {
         0: "Program Change A",
@@ -146,6 +148,9 @@
       if (M.adv.countAt) {
         a.push(M.adv.countAt);
       }
+    }
+    if (M.pcCountAt) {
+      a.push(...Object.values(M.pcCountAt));
     }
     return a;
   }
@@ -619,6 +624,18 @@
         }
       });
     };
+    const pc = $("#pcCount");
+    for (let g = 0; g < 32; g++) {
+      pc.add(new Option(String(g + 1), g));
+    }
+    pc.addEventListener("change", () => {
+      const at = M.pcCountAt && M.pcCountAt[draft[M.mode]];
+      if (draft && at) {
+        draft[at] = Number(pc.value);
+        renderDirty();
+        markChanged();
+      }
+    });
     bind(ch, "channel", "change");
     bind($("#fTrs"), "trs", "change");
     bind($("#fExp"), "exp", "change");
@@ -659,6 +676,11 @@
       });
     });
     $("#fMode").value = draft[M.mode];
+    const pcAt = M.pcCountAt && M.pcCountAt[draft[M.mode]];
+    $("#pcGroups").hidden = !pcAt;
+    if (pcAt) {
+      $("#pcCount").value = Math.min(draft[pcAt], 31);
+    }
     $("#fCh").value = draft[M.channel];
     $("#fTrs").value = draft[M.trs] ? 1 : 0;
     $("#fExp").value = draft[M.exp];
@@ -697,6 +719,8 @@
     ].forEach((x) => {
       $(x[0]).classList.toggle("changed", draft[x[1]] !== device[x[1]]);
     });
+    const pcAt = M.pcCountAt && M.pcCountAt[draft[M.mode]];
+    $("#pcCount").classList.toggle("changed", !!pcAt && draft[pcAt] !== device[pcAt]);
   }
 
   async function guarded(fn) {
