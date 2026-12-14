@@ -551,21 +551,23 @@ h2 .dim {
 }
 
 :root {
-  --bg: #e6e9ef;
-  --panel: #eff1f5;
-  --field: #dce0e8;
-  --fill-hover: #ccd0da;
-  --line: #ccd0da;
+  --bg: #d5d9e2;
+  --panel: #ffffff;
+  --field: #e9ecf2;
+  --fill-hover: #dce0e8;
+  --line: #bcc0cc;
   --line2: #acb0be;
-  --text: #4c4f69;
-  --dim: #6c6f85;
+  --text: #303446;
+  --dim: #5c5f77;
+  --accent: #1e66f5;
+  --accent-hover: #1a56d0;
   --faint: #8c8fa1;
   --hit: #40a02b;
   --changed: #df8e1d;
   --chg-bg: #f3e3c8;
   --link: #1e66f5;
   --err: #d20f39;
-  --bar: #dce0e8;
+  --bar: #ffffff;
 }
 
 body,
@@ -833,6 +835,228 @@ h2 .dim {
   display: none;
 }
 
-#pcGroups {
-  margin-top: 12px;
+
+/* Cards for every section, laid out like the Custom switches */
+.sw[hidden],
+#fixedBox[hidden] {
+  display: none;
+}
+
+.pedal.more {
+  margin-top: 0.7143rem;
+}
+
+.sw.ro .ro-line {
+  font-weight: 600;
+}
+
+.sw.ro .ro-detail {
+  color: var(--dim);
+  min-height: 1.2em;
+}
+
+/* plain case for titles and labels */
+h2,
+.f {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+}
+
+/* Advanced Custom: A-D side by side like the Custom switches */
+#adv {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+}
+
+.acard {
+  gap: 0.7143rem;
+}
+
+.ahead {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5714rem;
+}
+
+.ahead .trig {
+  width: 100%;
+}
+
+.bank {
+  align-items: stretch;
+}
+
+.blabel {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  margin-top: 0.2857rem;
+}
+
+.msg {
+  gap: 0.4286rem;
+  padding: 0.5rem;
+  border-radius: 0.4286rem;
+  background: var(--bg);
+}
+
+.acard .msg > select {
+  order: 0;
+  width: calc(100% - 2.4286rem);
+}
+
+.msg .del {
+  order: 1;
+}
+
+.msg .mf {
+  order: 2;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.acard .msg .mf select {
+  width: 100%;
+}
+
+.msg .raw {
+  order: 2;
+  width: 100%;
+}
+
+.bank .add {
+  width: 100%;
+}
+
+@media (max-width: 720px) {
+  #adv {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* One accent colour (Catppuccin blue) for titles, labels and the main actions */
+select,
+input[type="number"],
+.msg .raw {
+  border-color: var(--line);
+}
+
+.msg {
+  background: #f2f4f8;
+}
+
+h2,
+.sw-letter,
+.blabel {
+  color: var(--accent);
+}
+
+.seg button.on {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+button.primary,
+.topbar button.primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+button.primary:hover,
+.topbar button.primary:hover {
+  background: var(--accent-hover);
+}
+
+.led {
+  background: var(--line);
+}
+
+/* Advanced Custom: each bank marked by a blue bar, messages without boxes */
+.bank {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.7rem;
+}
+
+.msg {
+  background: none;
+  border-radius: 0;
+  padding: 0.4rem 0;
+}
+
+.msg + .msg {
+  border-top: 1px dashed var(--line);
+}
+
+.bank .add {
+  width: auto;
+  align-self: flex-start;
+  background: none;
+  color: var(--accent);
+  padding: 0.2rem 0;
+}
+
+.moderow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+#saveBtns {
+  display: flex;
+  gap: 0.4286rem;
+}
+
+#saveBtns[hidden] {
+  display: none;
+}
+
+/* Same width for Connect and Disconnect */
+#connect {
+  min-width: 7.5rem;
+}
+
+/* Disconnect: red outline, not a filled warning */
+.topbar #connect.ghost {
+  background: #ffffff;
+  color: var(--err);
+  border: 1px solid var(--err);
+}
+
+.topbar #connect.ghost:hover {
+  background: #fbe7eb;
+}
+
+/* Slimmer controls */
+button,
+.btn,
+select,
+input[type="number"],
+.msg .raw {
+  height: 2rem;
+}
+
+.mode-select {
+  height: 2.4rem;
+}
+
+button.small,
+.seg button {
+  height: 1.7rem;
+}
+
+/* Own dropdown arrow with room on the right */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 1.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235c5f77' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.55rem center !important;
+  background-size: 10px 6px !important;
 }

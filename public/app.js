@@ -136,6 +136,22 @@
       order: [0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 6, 5, 12],
     },
   };
+  // What the switches send in modes that cannot be edited (checked on the devices).
+  // sw: [type, detail(i)] for A-D; more: [title, line, detail] for switch pairs.
+  const PREV = ["A+B", "Previous Group", "CC 2 value 5"];
+  const NEXT = ["C+D", "Next Group", "CC 3 value 5"];
+  const PC_SEQ = { sw: ["Program Change", (i) => { return i + ", " + (i + 4) + ", " + (i + 8) + " …"; }] };
+  const CC_SEQ = { sw: ["Control Change", (i) => { return "CC " + i + ", " + (i + 4) + ", " + (i + 8) + " …"; }] };
+  MODELS.original.fixed = {
+    0: { sw: PC_SEQ.sw, more: [NEXT] },
+    1: { sw: PC_SEQ.sw, more: [NEXT] },
+    11: { sw: CC_SEQ.sw, more: [["C+D", "Next Group", ""]] },
+  };
+  MODELS.plus.fixed = {
+    0: { sw: PC_SEQ.sw, more: [PREV, NEXT] },
+    1: { sw: CC_SEQ.sw, more: [PREV, NEXT] },
+    4: { sw: ["Control Change", (i) => { return "CC " + (20 + i); }], more: [["A+B", "Control Change", "CC 24"], ["C+D", "Control Change", "CC 25"]] },
+  };
   let M = MODELS.original;
 
   // Addresses this editor changes
@@ -494,6 +510,44 @@
     await load();
   }
 
+  // Let go of the ports so other apps (a DAW, the maker's editor) can use the pedal
+  function disconnect() {
+    if (busy) {
+      return;
+    }
+    if (draft && dirtyAddrs().length) {
+      toast("Save or discard first", true);
+      return;
+    }
+    if (midi) {
+      midi.onstatechange = null;
+    }
+    if (input) {
+      input.onmidimessage = null;
+      input.close?.();
+    }
+    if (output) {
+      output.close?.();
+    }
+    midi = null;
+    input = null;
+    output = null;
+    connected = false;
+    device = null;
+    draft = null;
+    $("#editor").classList.add("locked");
+    document.querySelectorAll("#editor select, #editor button").forEach((el) => {
+      el.disabled = true;
+    });
+    $("#backup").disabled = true;
+    $("#restoreBtn").classList.add("off");
+    $("#reload").disabled = true;
+    $("#saveBtns").hidden = true;
+    $("#connect").textContent = "Connect";
+    $("#connect").classList.replace("ghost", "primary");
+    pill("Not connected");
+  }
+
   async function load() {
     pill("Reading…");
     await identify();
@@ -525,7 +579,8 @@
     $("#backup").disabled = false;
     $("#restoreBtn").classList.remove("off");
     $("#reload").disabled = false;
-    $("#connect").textContent = "Reconnect";
+    $("#connect").textContent = "Disconnect";
+    $("#connect").classList.replace("primary", "ghost");
     render();
   }
 
@@ -641,18 +696,38 @@
     bind($("#fExp"), "exp", "change");
   }
 
-  // Switch and expression settings only matter in Custom mode: grey them out otherwise
+  // Show only the switch settings of the chosen mode
   function renderModeState() {
-    const adv = !!M.adv && draft[M.mode] === M.adv.mode;
-    $("#customBox").hidden = adv;
+    const mode = draft[M.mode];
+    const adv = !!M.adv && mode === M.adv.mode;
+    const custom = mode === M.customMode;
+    const fixed = (M.fixed || {})[mode];
+    $("#customBox").hidden = !custom;
     $("#advBox").hidden = !adv;
+    $("#fixedBox").hidden = !fixed;
     // In Advanced Custom the pedal is set in its own card
-    $("#fExp").closest("label").hidden = adv && M.adv.pedal;
-    const custom = draft[M.mode] === M.customMode;
-    $(".pedal").classList.toggle("inactive", !custom);
-    document.querySelectorAll(".pedal select, .pedal input, .pedal button").forEach((el) => {
-      el.disabled = !custom || (el.classList.contains("cc") && draft[M.swMsg[Number(el.closest(".sw").dataset.i)]] >= 128);
+    $("#expCard").hidden = adv && M.adv.pedal;
+    document.querySelectorAll("#customSw select, #customSw button").forEach((el) => {
+      el.disabled = el.classList.contains("cc") && draft[M.swMsg[Number(el.closest(".sw").dataset.i)]] >= 128;
     });
+    if (fixed) {
+      const card = (title, line, detail) => {
+        return '<div class="sw ro"><div class="sw-head"><span class="sw-letter">' + title + '</span></div><div class="ro-line">' + line + '</div><div class="ro-detail">' + detail + "</div></div>";
+      };
+      $("#fixedSw").innerHTML = [0, 1, 2, 3]
+        .map((i) => {
+          return card("ABCD"[i], fixed.sw[0], fixed.sw[1](i));
+        })
+        .join("");
+      const groups = $("#pcGroups");
+      const more = $("#fixedMore");
+      more.innerHTML = (fixed.more || [])
+        .map((m) => {
+          return card(m[0], m[1], m[2]);
+        })
+        .join("");
+      more.appendChild(groups);
+    }
   }
 
   function render() {
@@ -699,8 +774,9 @@
 
   function renderDirty() {
     const n = dirtyAddrs().length;
-    $("#savebar").hidden = n === 0;
-    $("#dirtyText").textContent = n === 1 ? "1 unsaved change" : n + " unsaved changes";
+    $("#saveBtns").hidden = false;
+    $("#apply").disabled = busy || n === 0;
+    $("#discard").disabled = n === 0;
   }
 
   function markChanged() {
@@ -729,6 +805,7 @@
     }
     busy = true;
     document.body.classList.add("busy");
+    $("#connect").disabled = true;
     $("#apply").disabled = true;
     try {
       await fn();
@@ -739,10 +816,16 @@
       if (!connected) {
         pill("Not connected");
       }
+      else {
+        pill(M.name, true);
+      }
     }
     busy = false;
     document.body.classList.remove("busy");
-    $("#apply").disabled = false;
+    $("#connect").disabled = false;
+    if (draft) {
+      renderDirty();
+    }
   }
 
   // The "in use" byte of an Advanced Custom message slot
@@ -789,9 +872,10 @@
       }
     });
     for (let k = 0; k < runs.length; k++) {
-      $("#dirtyText").textContent = label + " " + (k + 1) + " of " + runs.length + "…";
+      pill(label + " " + (k + 1) + " of " + runs.length + "…");
       await writeBytes(runs[k].addr, runs[k].values);
     }
+    pill(M.name, true);
     draft = new Uint8Array(device);
     render();
     toast("Saved");
@@ -1109,7 +1193,12 @@
     el.disabled = true;
   });
   $("#connect").addEventListener("click", () => {
-    guarded(connect);
+    if (connected) {
+      disconnect();
+    }
+    else {
+      guarded(connect);
+    }
   });
   $("#reload").addEventListener("click", () => {
     guarded(load);

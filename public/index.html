@@ -25,14 +25,14 @@
     <main>
       <section id="editor" class="locked">
         <h2>Mode</h2>
-        <select id="fMode" class="mode-select"></select>
-        <div id="pcGroups" class="agroups" hidden>
-          <label class="f">Groups in use <select id="pcCount"></select></label>
+        <div class="moderow">
+          <select id="fMode" class="mode-select"></select>
+          <span id="saveBtns" hidden><button id="discard" class="ghost" disabled>Discard</button> <button id="apply" class="primary" disabled>Save</button></span>
         </div>
 
         <div id="customBox">
-          <h2>Custom mode <span class="dim">What each switch sends</span></h2>
-          <div class="pedal">
+          <h2>Switches</h2>
+          <div class="pedal" id="customSw">
             <div class="sw" data-i="0"></div>
             <div class="sw" data-i="1"></div>
             <div class="sw" data-i="2"></div>
@@ -40,8 +40,15 @@
           </div>
         </div>
 
+        <div id="fixedBox" hidden>
+          <h2>Switches</h2>
+          <div class="pedal" id="fixedSw"></div>
+          <div class="pedal more" id="fixedMore"></div>
+          <div class="sw" id="pcGroups" hidden><div class="sw-head"><span class="sw-letter">Groups</span></div><select id="pcCount"></select></div>
+        </div>
+
         <div id="advBox" hidden>
-          <h2>Advanced Custom <span class="dim">What each switch sends</span></h2>
+          <h2>Switches</h2>
           <div id="advGroups" class="agroups" hidden>
             <label class="f">Group <select id="advGroup"></select></label>
             <label class="f">Groups in use <select id="advCount"></select></label>
@@ -49,13 +56,11 @@
           <div id="adv"></div>
         </div>
 
-        <h2>MIDI &amp; pedal</h2>
-        <div class="card">
-          <div class="grid">
-            <label class="f" data-addr="1">MIDI channel <select id="fCh"></select></label>
-            <label class="f" data-addr="12">TRS jack <select id="fTrs"><option value="0">Expression pedal</option><option value="1">MIDI</option></select></label>
-            <label class="f" data-addr="10">Expression pedal CC <select id="fExp"></select></label>
-          </div>
+        <h2>MIDI &amp; Pedal</h2>
+        <div class="pedal">
+          <div class="sw"><div class="sw-head"><span class="sw-letter">Channel</span></div><select id="fCh"></select></div>
+          <div class="sw"><div class="sw-head"><span class="sw-letter">TRS Jack</span></div><select id="fTrs"><option value="0">Expression Pedal</option><option value="1">MIDI</option></select></div>
+          <div class="sw" id="expCard"><div class="sw-head"><span class="sw-letter">Expression Pedal</span></div><select id="fExp"></select></div>
         </div>
       </section>
 
@@ -75,13 +80,6 @@
 
     </main>
 
-    <div id="savebar" class="savebar" hidden>
-      <span id="dirtyText"></span>
-      <div>
-        <button id="discard" class="ghost">Discard</button>
-        <button id="apply" class="primary">Write to device</button>
-      </div>
-    </div>
 
     <button id="aboutBtn" class="aboutlink">About</button>
     <div id="about" class="overlay" hidden>
