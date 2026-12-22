@@ -535,10 +535,15 @@
     connected = false;
     device = null;
     draft = null;
+    pendingImport = null;
+    $("#exportModal").hidden = true;
+    $("#importModal").hidden = true;
     $("#editor").classList.add("locked");
     document.querySelectorAll("#editor select, #editor button").forEach((el) => {
       el.disabled = true;
     });
+    $("#importBanksBtn").classList.add("off");
+    $("#importBanksFile").disabled = true;
     $("#backup").disabled = true;
     $("#restoreBtn").classList.add("off");
     $("#reload").disabled = true;
@@ -954,6 +959,123 @@
   const RAW = 4;
   const PEDAL = 4; // the original's fifth block: the expression pedal
   let advGroup = 0; // group shown on the Plus; only for editing, never written
+  let copiedSwitch = null;
+  let copiedBank = null;
+  let pendingImport = null;
+
+  function swAtGroup(g, s) {
+    return M.adv.base + (g * 4 + s) * M.adv.stride;
+  }
+  function msgAtGroup(g, s, b, k) {
+    return swAtGroup(g, s) + 1 + 80 * b + 5 * k;
+  }
+  function rawAtGroup(g, s, b) {
+    return M.adv.raw(swAtGroup(g, s), s, b);
+  }
+
+  function readSwitchData(g, s) {
+    const banks = [0, 1].map((b) => {
+      const list = [];
+      for (let k = 0; k < 16; k++) {
+        const a = msgAtGroup(g, s, b, k);
+        if (draft[a]) {
+          list.push(Array.from(draft.slice(a, a + 5)));
+        }
+      }
+      const ra = rawAtGroup(g, s, b);
+      const raw = Array.from(draft.slice(ra + 1, ra + 1 + Math.min(draft[ra], 127)));
+      return { msgs: list, raw };
+    });
+    return { trig: draft[swAtGroup(g, s)], banks };
+  }
+
+  function writeSwitchData(g, s, data) {
+    draft[swAtGroup(g, s)] = data.trig;
+    [0, 1].forEach((b) => {
+      const bank = data.banks[b] || { msgs: [], raw: [] };
+      for (let k = 0; k < 16; k++) {
+        const a = msgAtGroup(g, s, b, k);
+        if (k < bank.msgs.length) {
+          draft.set(bank.msgs[k], a);
+        }
+        else {
+          draft[a] = 0;
+        }
+      }
+      const ra = rawAtGroup(g, s, b);
+      draft.fill(0, ra, ra + 128);
+      draft[ra] = bank.raw.length;
+      draft.set(bank.raw, ra + 1);
+    });
+  }
+
+  function readBankData(g) {
+    return [0, 1, 2, 3].map((s) => readSwitchData(g, s));
+  }
+
+  function writeBankData(g, switches) {
+    switches.forEach((sw, s) => {
+      if (s < 4) {
+        writeSwitchData(g, s, sw);
+      }
+    });
+  }
+
+  function exportBanksJson(groupIndices) {
+    const banks = {};
+    groupIndices.forEach((g) => {
+      banks[String(g + 1)] = readBankData(g);
+    });
+    const payload = {
+      format: "chocolate-adv-banks-v1",
+      model: M.name,
+      exportedAt: new Date().toISOString(),
+      banks,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    const tag = groupIndices.length === M.adv.groups
+      ? "all-banks"
+      : "banks-" + groupIndices.map((g) => g + 1).join("-");
+    a.href = URL.createObjectURL(blob);
+    a.download = "chocolate-" + tag + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast("Exported " + groupIndices.length + (groupIndices.length === 1 ? " bank" : " banks"));
+  }
+
+  async function importBanksJson(file) {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || parsed.format !== "chocolate-adv-banks-v1" || !parsed.banks) {
+      throw new Error("Invalid bank export file");
+    }
+    const validKeys = Object.keys(parsed.banks).filter((k) => Array.isArray(parsed.banks[k]));
+    if (!validKeys.length) {
+      throw new Error("No compatible banks found in file");
+    }
+    if (validKeys.length === 1) {
+      pendingImport = { origKey: validKeys[0], switches: parsed.banks[validKeys[0]] };
+      $("#importOrigLabel").textContent = "Group " + validKeys[0];
+      $("#importTarget").value = String(advGroup);
+      $("#importModal").hidden = false;
+      return;
+    }
+    let count = 0;
+    validKeys.forEach((k) => {
+      const g = Number(k) - 1;
+      if (Number.isInteger(g) && g >= 0 && g < M.adv.groups) {
+        writeBankData(g, parsed.banks[k]);
+        count++;
+      }
+    });
+    if (!count) {
+      throw new Error("No compatible banks found in file");
+    }
+    render();
+    toast("Imported " + count + " banks (click Save to write)");
+  }
 
   function swAt(s) {
     return M.adv.base + (advGroup * 4 + s) * M.adv.stride;
@@ -1080,6 +1202,11 @@
       $("#advGroup").value = advGroup;
       $("#advCount").value = draft[M.adv.countAt];
       $("#advCount").classList.toggle("changed", draft[M.adv.countAt] !== device[M.adv.countAt]);
+      $("#copyBank").disabled = false;
+      $("#pasteBank").disabled = !copiedBank;
+      $("#exportBanksBtn").disabled = false;
+      $("#importBanksBtn").classList.remove("off");
+      $("#importBanksFile").disabled = false;
     }
     let h = "";
     for (let s = 0; s < 4; s++) {
@@ -1097,6 +1224,10 @@
       (t ? t.banks : ["A", "B"]).forEach((label, b) => {
         h += bankHtml(s, b, label);
       });
+      h += '<div class="acard-foot">';
+      h += '<button class="small sw-copy" type="button">Copy</button>';
+      h += '<button class="small sw-paste" type="button"' + (copiedSwitch ? "" : " disabled") + ">Paste</button>";
+      h += "</div>";
       h += "</div>";
     }
     if (M.adv.pedal) {
@@ -1164,6 +1295,17 @@
         list.splice(Number(row.dataset.k), 1);
         setMsgs(s, b, list);
       }
+      else if (btn.classList.contains("sw-copy")) {
+        copiedSwitch = readSwitchData(advGroup, s);
+        toast("Copied switch " + "ABCD"[s]);
+      }
+      else if (btn.classList.contains("sw-paste")) {
+        if (!copiedSwitch) {
+          return;
+        }
+        writeSwitchData(advGroup, s, copiedSwitch);
+        toast("Pasted to switch " + "ABCD"[s]);
+      }
       render();
     });
     const group = $("#advGroup");
@@ -1182,6 +1324,108 @@
         render();
       }
     });
+
+    $("#copyBank").addEventListener("click", () => {
+      if (!draft) {
+        return;
+      }
+      copiedBank = readBankData(advGroup);
+      $("#pasteBank").disabled = false;
+      toast("Copied Group " + (advGroup + 1));
+    });
+
+    $("#pasteBank").addEventListener("click", () => {
+      if (!draft || !copiedBank) {
+        return;
+      }
+      writeBankData(advGroup, copiedBank);
+      render();
+      toast("Pasted to Group " + (advGroup + 1));
+    });
+
+    const checks = $("#exportChecks");
+    for (let g = 0; g < 8; g++) {
+      checks.insertAdjacentHTML(
+        "beforeend",
+        '<label><input type="checkbox" value="' + g + '" /> Bank ' + (g + 1) + "</label>"
+      );
+    }
+
+    document.querySelectorAll('input[name="exportScope"]').forEach((r) => {
+      r.addEventListener("change", () => {
+        checks.hidden = r.value !== "selected" || !r.checked;
+      });
+    });
+
+    $("#exportBanksBtn").addEventListener("click", () => {
+      if (!draft) {
+        return;
+      }
+      $("#exportCurLabel").textContent = "Group " + (advGroup + 1);
+      checks.querySelectorAll("input").forEach((cb) => {
+        cb.checked = Number(cb.value) === advGroup;
+      });
+      $("#exportModal").hidden = false;
+    });
+
+    $("#exportModal").addEventListener("click", (e) => {
+      if (e.target.id === "exportModal" || e.target.id === "exportCancel") {
+        $("#exportModal").hidden = true;
+      }
+    });
+
+    $("#exportConfirm").addEventListener("click", () => {
+      const scope = document.querySelector('input[name="exportScope"]:checked').value;
+      let indices = [];
+      if (scope === "current") {
+        indices = [advGroup];
+      }
+      else if (scope === "all") {
+        indices = Array.from({ length: M.adv.groups }, (_, i) => i);
+      }
+      else {
+        indices = Array.from(checks.querySelectorAll("input:checked")).map((cb) => Number(cb.value));
+        if (!indices.length) {
+          toast("Select at least one bank", true);
+          return;
+        }
+      }
+      $("#exportModal").hidden = true;
+      exportBanksJson(indices);
+    });
+
+    $("#importBanksFile").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      e.target.value = "";
+      if (f && draft) {
+        importBanksJson(f).catch((err) => toast(err.message, true));
+      }
+    });
+
+    const importTarget = $("#importTarget");
+    for (let g = 0; g < 8; g++) {
+      importTarget.add(new Option("Group " + (g + 1), g));
+    }
+
+    $("#importModal").addEventListener("click", (e) => {
+      if (e.target.id === "importModal" || e.target.id === "importCancel") {
+        pendingImport = null;
+        $("#importModal").hidden = true;
+      }
+    });
+
+    $("#importConfirm").addEventListener("click", () => {
+      if (!draft || !pendingImport) {
+        return;
+      }
+      const target = Number(importTarget.value);
+      writeBankData(target, pendingImport.switches);
+      advGroup = target;
+      pendingImport = null;
+      $("#importModal").hidden = true;
+      render();
+      toast("Imported into Group " + (target + 1) + " (click Save to write)");
+    });
   }
 
   // ---- wiring ----
@@ -1192,6 +1436,8 @@
   document.querySelectorAll("#editor select, #editor button").forEach((el) => {
     el.disabled = true;
   });
+  $("#importBanksBtn").classList.add("off");
+  $("#importBanksFile").disabled = true;
   $("#connect").addEventListener("click", () => {
     if (connected) {
       disconnect();

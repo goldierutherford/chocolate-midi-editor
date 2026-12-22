@@ -52,6 +52,12 @@
           <div id="advGroups" class="agroups" hidden>
             <label class="f">Group <select id="advGroup"></select></label>
             <label class="f">Groups in use <select id="advCount"></select></label>
+            <div class="agroup-actions">
+              <button id="copyBank" class="small" type="button" disabled>Copy bank</button>
+              <button id="pasteBank" class="small" type="button" disabled>Paste bank</button>
+              <button id="exportBanksBtn" class="small" type="button" disabled>Export…</button>
+              <label id="importBanksBtn" class="btn small off">Import<input id="importBanksFile" type="file" accept=".json" hidden disabled /></label>
+            </div>
           </div>
           <div id="adv"></div>
         </div>
@@ -99,6 +105,38 @@
           <li><a href="https://catppuccin.com" target="_blank" rel="noopener">Catppuccin (colours)</a> — MIT</li>
         </ul>
         <div class="actions"><button id="aboutClose">Close</button></div>
+      </section>
+    </div>
+
+    <div id="exportModal" class="overlay" hidden>
+      <section class="panel about export-panel" role="dialog" aria-label="Export Banks">
+        <h3>Export Banks</h3>
+        <div class="export-opts">
+          <label><input type="radio" name="exportScope" value="current" checked /> Current bank (<span id="exportCurLabel">Group 1</span>)</label>
+          <label><input type="radio" name="exportScope" value="selected" /> Selected banks</label>
+          <div id="exportChecks" class="export-checks" hidden></div>
+          <label><input type="radio" name="exportScope" value="all" /> All banks (1–8)</label>
+        </div>
+        <div class="actions">
+          <button id="exportCancel" class="ghost" type="button">Cancel</button>
+          <button id="exportConfirm" class="primary" type="button">Export JSON</button>
+        </div>
+      </section>
+    </div>
+
+    <div id="importModal" class="overlay" hidden>
+      <section class="panel about export-panel" role="dialog" aria-label="Import Bank">
+        <h3>Import Bank</h3>
+        <div class="export-opts">
+          <p class="dim">Source bank: <strong id="importOrigLabel">Group 1</strong></p>
+          <label class="f">Paste into group
+            <select id="importTarget"></select>
+          </label>
+        </div>
+        <div class="actions">
+          <button id="importCancel" class="ghost" type="button">Cancel</button>
+          <button id="importConfirm" class="primary" type="button">Import</button>
+        </div>
       </section>
     </div>
 

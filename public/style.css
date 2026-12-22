@@ -93,7 +93,8 @@ button.big {
   margin-top: 0.5714rem;
 }
 
-button.small {
+button.small,
+.btn.small {
   height: 2rem;
   padding: 0 0.7143rem;
   font-size: 0.9286rem;
@@ -1046,6 +1047,7 @@ input[type="number"],
 }
 
 button.small,
+.btn.small,
 .seg button {
   height: 1.7rem;
 }
@@ -1059,4 +1061,77 @@ select {
   background-repeat: no-repeat !important;
   background-position: right 0.55rem center !important;
   background-size: 10px 6px !important;
+}
+
+/* Switch Copy / Paste footer */
+.acard-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin-top: auto;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--field);
+}
+
+.acard-foot button {
+  font-size: 0.8rem;
+  padding: 0 0.55rem;
+}
+
+/* Bank action bar */
+.agroups {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.agroup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4286rem;
+  margin-left: auto;
+}
+
+/* Export / Import Banks modal */
+.export-panel {
+  width: 380px;
+}
+
+.export-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0.8rem 0 1rem;
+}
+
+.export-opts > label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.export-checks {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.45rem;
+  padding: 0.6rem;
+  margin-left: 1.4rem;
+  border-radius: 7px;
+  background: var(--field);
+}
+
+.export-checks[hidden] {
+  display: none;
+}
+
+.export-checks label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.export-panel .actions {
+  gap: 0.4286rem;
 }
